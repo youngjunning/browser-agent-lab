@@ -1,0 +1,31 @@
+{
+  "name": "browser-agent-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "check:browser": "node scripts/check-browser.mjs",
+    "eval:codex": "node runner/eval.mjs codex",
+    "eval:claude": "node runner/eval.mjs claude",
+    "eval:check": "node runner/check.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "overrides": { "@hono/node-server": "2.1.13" },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "1.61.1",
+    "typescript": "^6"
+  }
+}
