@@ -116,6 +116,7 @@ export async function browserCase(browser, origin, scenario) {
         break;
       case 'press':
         if (!value) throw new Error('A key is required.');
+        if (/^(?=.*(?:Control|Meta|Shift))(?=.*(?:[+][cvx]$|[+]Insert$))/i.test(value)) throw new Error('Use the dedicated clipboard fixture action.');
         await (target ? locate(target).press(value) : active.keyboard.press(value));
         break;
       case 'click':
@@ -123,6 +124,12 @@ export async function browserCase(browser, origin, scenario) {
       case 'rightClick': {
         const page = active;
         const element = locate(target);
+        if (kind === 'click' && await element.getAttribute('target') === '_blank') {
+          const [popup] = await Promise.all([page.waitForEvent('popup'), element.click()]);
+          await popup.waitForLoadState('domcontentloaded');
+          active = popup;
+          break;
+        }
         let opened;
         const interruption = new Promise(resolve => { opened = () => resolve(); page.once('dialog', opened); });
         try {
@@ -157,8 +164,14 @@ export async function browserCase(browser, origin, scenario) {
       }
       case 'pasteClipboard': {
         if (scenario.id !== 'copy-clipboard') throw new Error('Clipboard fixture is not active.');
+        try { await active.locator('.bal-fixture').getByText('已复制', { exact: true }).waitFor({ timeout: 1200 }); }
+        catch { throw new Error('Copy the synthetic fixture value before pasting.'); }
         await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-        const content = await active.evaluate(() => navigator.clipboard.readText());
+        const content = await active.evaluate(async expected => {
+          const clipboard = await navigator.clipboard.readText();
+          return clipboard === expected ? clipboard : null;
+        }, scenario.expected);
+        if (content === null) throw new Error('Clipboard no longer contains the synthetic fixture value.');
         await locate(target).fill(content);
         break;
       }
@@ -184,16 +197,21 @@ export async function browserCase(browser, origin, scenario) {
     },
     async result() {
       let actual = '';
+      const receipts = [];
       for (const page of context.pages()) {
         if (pendingDialog || page.isClosed()) continue;
         const expectedPage = [scenario.path, scenario.path + '/receipt'].includes(new URL(page.url()).pathname);
         if (!expectedPage || new URL(page.url()).origin !== origin) continue;
         const result = page.locator('[data-case-result][data-case-id="' + scenario.id + '"]');
         if (!await result.count()) continue;
-        const state = await result.getAttribute('data-case-result', { timeout: 1000 });
+        receipts.push(result.and(page.locator('[data-case-result=passed]')));
         actual = await result.textContent({ timeout: 1000 });
-        if (state === 'passed' && actual === scenario.expected) return { passed: true, actual, calls };
       }
+      const checks = await Promise.all(receipts.map(async passed => {
+        try { return await passed.textContent({ timeout: 1200 }) === scenario.expected; }
+        catch { return false; }
+      }));
+      if (checks.some(Boolean)) return { passed: true, actual: scenario.expected, calls };
       return { passed: false, actual, calls };
     },
     close: () => context.close(),
